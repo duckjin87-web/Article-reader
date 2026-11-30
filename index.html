@@ -289,9 +289,28 @@ button.cat-tag .ic{width:12px;height:12px}
 .bc-cov{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12.5px;font-weight:600;color:var(--text-3)}
 .bc-cov .ic{width:14px;height:14px;flex-shrink:0}
 
-/* ═════════ 뉴스로 보기 ═════════ */
-.br-view{margin:0 0 16px}
-.br-view button{height:36px;font-size:13.5px}
+/* ═════════ 재생목록 담기 버튼 · 추천 기사 ═════════ */
+.add-btn{width:38px;height:38px;flex-shrink:0;align-self:flex-start;border-radius:50%;display:grid;place-items:center;
+  background:var(--accent-soft);color:var(--accent);transition:transform .15s var(--ease),background .25s,color .25s}
+.add-btn:active{transform:scale(.9)}
+.add-btn .ic{width:18px;height:18px}
+.add-btn.in{background:var(--surface-2);color:var(--text-3)}
+.br-all.in{background:var(--surface-2);color:var(--text-2);box-shadow:none}
+.text-btn.in,.act.in{color:var(--text-3)}
+.rc-h{display:flex;flex-direction:column;gap:3px;margin:26px 2px 10px}
+.rc-h b{display:flex;align-items:center;gap:6px;font-size:17px;font-weight:900;letter-spacing:-.3px}
+.rc-h b .ic{width:17px;height:17px;color:var(--accent)}
+.rc-h span{font-size:12.5px;color:var(--text-3)}
+.rc-list{padding:4px 14px;margin:10px 0 18px}
+.rc-item{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--border)}
+.rc-item:first-child{border-top:0}
+.rc-main{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left}
+.rc-main:active{opacity:.7}
+.rc-item .add-btn{align-self:center}
+.in-tag{flex-shrink:0;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;color:var(--text-3);background:var(--surface-2)}
+.rec-tags{flex-wrap:wrap}
+
+/* ═════════ 분야별 요약 ═════════ */
 .dg-date{font-size:13px;font-weight:700;color:var(--text-3);margin:2px 2px 6px}
 .dg-sec{margin-bottom:18px;padding:16px 16px 6px;border-radius:var(--r-lg);background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow-1)}
 .br-anim .dg-sec{animation:cardIn .5s var(--spring) both}
@@ -663,7 +682,7 @@ button.cat-tag .ic{width:12px;height:12px}
       <div class="empty dn" id="brEmpty">
         <div class="empty-ic"><svg class="ic"><use href="#i-spark"/></svg></div>
         <h3>정리할 기사가 아직 없어요</h3>
-        <p>재생목록에 기사를 넣으면 핵심만 요약해서<br><b>사회·시사 · AI · 뷰티트렌드</b> 로 나눠 정리해 드려요</p>
+        <p>매일 새 기사를 모아오거나 직접 기사를 넣으면 핵심만 요약해서<br><b>사회·시사 · AI · 뷰티트렌드</b> 로 나눠 정리해 드려요.<br>듣고 싶은 것만 <b>+</b> 를 눌러 재생목록에 담으세요</p>
       </div>
       <div id="brBody"></div>
     </section>
@@ -816,6 +835,7 @@ button.cat-tag .ic{width:12px;height:12px}
    STATE  (모든 전역 변수는 여기서 선언 — init 실행 전에 준비되어 있어야 함)
 ══════════════════════ */
 let Q = [], SAVED = [];
+let POOL = [];   // 브리핑에 모인 기사 (재생목록과 따로 — 사용자가 '재생목록 추가'를 눌러야 옮겨진다)
 let curIdx = -1, isOn = false, isPaused = false, wasInterrupted = false;
 let spd = 1.0, selVoice = null, allVoices = [], savedVoiceName = null;
 let wakeLock = null, uid = 0;
@@ -872,13 +892,12 @@ const DEFAULT_SOURCES = [
   { id:'cmn',       cat:'beauty',  name:'CMN 코스메틱뉴스', url:'https://www.cmn.co.kr/rss/allArticle.xml' },
 ];
 let feedBusy = false;
-let brView = (()=>{ try{ return localStorage.getItem('arq_brview') || 'news'; }catch(_){ return 'news'; } })();
 let brOpen = new Set();   // 뉴스 보기에서 펼친 항목
-let _dInputIdx = -1;
+let _dInputIdx = -1, _dInputId = null;
 
 const LS_Q='arq_v3', LS_SAVED='arq_saved_v1', LS_SPD='arq_spd', LS_VOICE='arq_voice',
       LS_CPS='arq_cps', LS_UI='arq_ui', LS_LAST='arq_last',
-      LS_SRC='arq_sources', LS_FEED='arq_feed', LS_SEEN='arq_seen', LS_DAILY='arq_daily', LS_HIST='arq_hist';
+      LS_SRC='arq_sources', LS_FEED='arq_feed', LS_SEEN='arq_seen', LS_DAILY='arq_daily', LS_HIST='arq_hist', LS_POOL='arq_pool';
 const GOOGLE_KW = ['google 한국','google korean'];
 const FEMALE_KW = ['yuna','유나','heami','혜미','sunhi','선희','sora','소라','female','여성','nari','나리','jimin','지민','seohyeon','서현','yujin','유진','soonbok','순복','kyuri','규리'];
 const MULTI_KW  = ['multilingual','다국어'];
@@ -1587,6 +1606,19 @@ TTS._onStall = () => {
     }
   }catch(_){}
   try{ const raw=localStorage.getItem(LS_SAVED); if(raw) SAVED=JSON.parse(raw); }catch(_){}
+  try{
+    const raw = localStorage.getItem(LS_POOL);
+    if(raw) POOL = JSON.parse(raw).map(x=>({...x, status: x.status==='loading' ? 'pending' : x.status}));
+    else {
+      // 예전 버전은 매일 새 기사를 재생목록에 바로 넣었다 → 아직 안 들은 것은 브리핑으로 옮긴다
+      const lastId = (()=>{ try{ return (JSON.parse(localStorage.getItem(LS_LAST)||'null')||{}).id; }catch(_){ return null; } })();
+      const mv = Q.filter(q=>q.src==='feed' && q.id!==lastId && !(q.pos>0));
+      POOL = mv.map(q=>({...q, status: q.status==='done' ? (q.content ? 'ready' : 'pending') : q.status}));
+      Q = Q.filter(q=>!mv.includes(q));
+      saveQ(); savePool();
+    }
+    uid = Math.max(uid, 0, ...POOL.map(q=>q.id));
+  }catch(_){}
   renderQ(); renderSaved();   // 첫 화면은 카드가 차례로 떠오르는 등장 모션
 
   $('urlInput').addEventListener('keydown', e=>{ if(e.key==='Enter') addUrl(); });
@@ -1637,6 +1669,7 @@ TTS._onStall = () => {
 
   TTS.checkAvail();
   bgLoad();
+  setTimeout(poolLoad, 1500);
   setTimeout(summarizeAll, 1200);   // 예전에 넣어둔 기사도 요약
   setTimeout(()=>refreshFeeds(false), 1800);   // 마지막 확인 후 3시간이 지났으면 새 기사 가져오기
 })();
@@ -1658,6 +1691,9 @@ function selectBestVoice(voices){
 }
 
 function saveQ(){ try{ localStorage.setItem(LS_Q, JSON.stringify(Q)); }catch(_){} }
+function savePool(){ try{ localStorage.setItem(LS_POOL, JSON.stringify(POOL)); }catch(_){} }
+function artById(id){ return Q.find(x=>x.id===id) || POOL.find(x=>x.id===id) || null; }
+function saveArt(q){ if(POOL.includes(q)) savePool(); else saveQ(); }
 function saveSavedList(){ try{ localStorage.setItem(LS_SAVED, JSON.stringify(SAVED)); }catch(_){} }
 function saveUi(){ try{ localStorage.setItem(LS_UI, JSON.stringify({fs:readerFs, collapsed:playerCollapsed})); }catch(_){} }
 
@@ -2125,8 +2161,8 @@ function toggleSite(id){
 /* ══════════════════════
    LOAD
 ══════════════════════ */
-function loadItem(i){
-  const q = Q[i];
+function loadItem(i){ return loadArt(Q[i]); }
+function loadArt(q){
   if(!q) return Promise.resolve(false);
   if(inflight.has(q.id)) return inflight.get(q.id);
   if(q.status!=='pending') return Promise.resolve(q.status==='ready');
@@ -2148,7 +2184,8 @@ function loadItem(i){
       } else { q.status = 'error'; q.err = e.message; }
     }
     inflight.delete(q.id);
-    renderQ(); saveQ();
+    saveArt(q);
+    if(Q.includes(q)) renderQ(); else briefDirty();
     if(viewer.open && viewer.id===q.id){ $('vwTitle').textContent = q.title; renderViewer(); }
     if(q.status==='ready'){ updateHot(); summarizeAll(); fetchAltContent(q); }
     return q.status==='ready';
@@ -2166,6 +2203,32 @@ async function bgLoad(){
       await loadItem(i);
     }
   } finally { bgBusy = false; }
+}
+// ── 재생을 방해하지 않게: 듣는 동안에는 브리핑 기사 받기·요약·번역을 쉬었다가 한다
+//    (운전 중 화면이 꺼져 있으면 음성 요청만 네트워크를 쓰도록. 브리핑 탭을 보고 있을 때만 천천히 진행)
+function bgQuiet(){ return isOn && !isPaused && (document.hidden || activeTab!=='brief'); }
+async function bgYield(){
+  let n = 0;
+  while(bgQuiet() && n++ < 2000) await new Promise(r=>setTimeout(r, 2500));
+  if(isOn && !isPaused) await new Promise(r=>setTimeout(r, 1200));   // 듣는 중이면 사이사이 숨 고르기
+}
+let poolBusy = false;
+async function poolLoad(){
+  if(poolBusy) return; poolBusy = true;
+  try{
+    for(;;){
+      const q = POOL.find(x=>x.status==='pending' && !inflight.has(x.id));
+      if(!q) break;
+      await bgYield();
+      if(!POOL.includes(q) || q.status!=='pending') continue;
+      await loadArt(q);
+    }
+  } finally { poolBusy = false; }
+}
+// 브리핑 화면 다시 그리기 (여러 번 불려도 한 번만)
+function briefDirty(){
+  if(activeTab!=='brief' || brRaf) return;
+  brRaf = requestAnimationFrame(()=>{ brRaf = 0; renderBrief(); });
 }
 function playOrLoadItem(idx){
   const q = Q[idx]; if(!q) return;
@@ -2373,105 +2436,66 @@ async function translateTexts(texts){
 async function fetchAltContent(q){
   if(!q || q.altContent || q.altTried || !q.alts || !q.alts.length || !q.hot || q.hot.n < 2) return;
   q.altTried = true;
+  await bgYield();
   for(const u of q.alts){
     if(u === q.url) continue;
     try{ const a = await fetchArticle(u); if(a && a.content && a.content.length > 200){ q.altContent = a.content.slice(0, 8000); q.altFrom2 = shortHost(u); break; } }catch(_){}
   }
-  if(q.altContent){ saveQ(); summarizeAll(); }
+  if(q.altContent){ saveArt(q); summarizeAll(); }
+}
+// 브리핑에서 다루는 기사: 모아온 기사 + 직접 넣은 기사(같은 주소는 하나만)
+function briefArts(){
+  const urls = new Set(POOL.map(p=>p.url));
+  return POOL.concat(Q.filter(q=>q.kind!=='brief' && !urls.has(q.url)));
 }
 async function summarizeAll(){
   if(sumBusy) return; sumBusy = true;
   if(activeTab==='brief') renderBrief();
   try{
     for(let guard=0; guard<200; guard++){
-      const q = Q.find(needsSummary);
+      const q = Q.find(needsSummary) || POOL.find(needsSummary);
       if(!q) break;
+      await bgYield();
+      if(!needsSummary(q)) continue;
       await ensureSummary(q);
-      saveQ(); renderQ();
+      saveArt(q);
+      if(Q.includes(q)) renderQ(); else briefDirty();
     }
   } finally { sumBusy = false; if(activeTab==='brief') renderBrief(); }
 }
 
+function inQ(url){ return Q.some(q=>q.kind!=='brief' && q.url===url); }
+function sumInQ(key){ return Q.some(q=>q.kind==='brief' && q.briefKey===key && q.status!=='done'); }
+function addBtnHtml(on, call, label){
+  return `<button class="add-btn${on?' in':''}" onclick="event.stopPropagation();${call}" aria-label="${label}">${ic(on?'check':'plus')}</button>`;
+}
 function renderBrief(){
   renderFeedBar();
-  const arts = Q.filter(q=>q.kind!=='brief');
+  const arts = briefArts();
   const ready = arts.filter(q=>q.content);
   const waiting = arts.filter(q=>q.status==='pending' || q.status==='loading').length;
-  const done = ready.filter(q=>q.sum).length;
+  const summed = ready.filter(q=>q.sum);
   $('brEmpty').classList.toggle('dn', arts.length>0);
   const eng = $('brEngine');
   eng.textContent = aiSumAvail ? 'Claude 요약' : '기기 요약';
   eng.classList.toggle('ai', !!aiSumAvail);
   eng.style.display = arts.length ? '' : 'none';
   $('brSub').textContent = !arts.length ? '' :
-    `기사 ${done}개 정리됨` + (ready.length>done ? ` · ${ready.length-done}개 요약 중` : '') + (waiting ? ` · ${waiting}개 불러오는 중` : '');
+    `기사 ${arts.length}개 모음 · ${summed.length}개 요약` + (ready.length>summed.length ? ` · ${ready.length-summed.length}개 요약 중` : '') + (waiting ? ` · ${waiting}개 불러오는 중` : '');
   const body = $('brBody');
   if(!arts.length){ body.innerHTML = ''; return; }
 
-  const summed = ready.filter(q=>q.sum);
-  const counts = {}; CAT_ORDER.forEach(c=>counts[c] = summed.filter(q=>catOf(q)===c).length);
-  if(brFilter!=='all' && !counts[brFilter]) brFilter = 'all';
-
   let h = '';
-  const hotList = summed.filter(q=>hotLabel(q.hot)).sort((a,b)=>hotScore(b)-hotScore(a) || b.id-a.id);
-  if(summed.length) h += `<button class="br-all" onclick="playBriefing('hot')">${ic('headphones')}${hotList.length ? '많이 다룬 소식부터 듣기' : '전체 요약 브리핑 듣기'} · ${summed.length}개</button>`;
-  if(summed.length) h += `<div class="seg br-view" id="brViewSeg" data-i="${brView==='cards'?1:0}"><div class="seg-ind"></div>
-      <button class="${brView!=='cards'?'on':''}" onclick="setBrView('news')">${ic('doc')}뉴스로 보기</button>
-      <button class="${brView==='cards'?'on':''}" onclick="setBrView('cards')">${ic('list')}카드로 보기</button></div>`;
-  if(brView !== 'cards'){
-    h += digestHtml(summed);
-    const pendN = ready.filter(q=>!q.sum).length;
-    if(pendN) h += `<div class="bc-wait" style="justify-content:center;margin:6px 0 18px"><span class="spin"></span>${pendN}개 기사를 정리하고 있어요</div>`;
-    body.innerHTML = h;
-    return;
+  if(summed.length){
+    const on = sumInQ(briefSel('hot').key);
+    h += `<button class="br-all${on?' in':''}" onclick="addBriefToQ('hot')">${ic(on?'check':'plus')}${on ? '오늘의 요약 브리핑 담김' : '오늘의 요약 브리핑 재생목록에 추가'} · ${summed.length}개</button>`;
   }
-  if(hotList.length){
-    h += `<div class="card rec"><div class="rec-h">${ic('spark')}많이 다룬 소식</div>` +
-      hotList.slice(0, 5).map((q, k)=>`<button class="rec-item" onclick="playById(${q.id})">
-        <span class="rank">${k+1}</span>
-        <span class="rec-col"><span class="rec-tags">${catTagHtml(q,'xs')}<span class="hot-tag">${hotLabel(q.hot)}</span></span>
-          <span class="rec-t">${esc(q.sum.headline || q.title)}</span>
-          <span class="rec-src">${esc((q.hot.srcs||[]).join(' · '))}</span></span>
-        <span class="rec-play">${ic('play','fill')}</span></button>`).join('') + `</div>`;
-  }
-
-  // 추천: 아직 안 들은 기사 — 분야마다 최근 것 하나씩, 모자라면 최근 순으로 채움
-  const unheard = summed.filter(q=>q.status==='ready').sort((a,b)=>b.id-a.id);
-  const rec = [];
-  CAT_ORDER.forEach(c=>{ const q = unheard.find(x=>catOf(x)===c); if(q) rec.push(q); });
-  unheard.forEach(q=>{ if(rec.length<3 && !rec.includes(q)) rec.push(q); });
-  if(rec.length && !hotList.length){
-    h += `<div class="card rec"><div class="rec-h">${ic('spark')}추천 · 아직 안 들은 기사</div>` +
-      rec.slice(0, 3).map(q=>`<button class="rec-item" onclick="playById(${q.id})">
-        <span class="rec-col">${catTagHtml(q,'xs')}<span class="rec-t">${esc(q.sum.headline || q.title)}</span></span>
-        <span class="rec-play">${ic('play','fill')}</span></button>`).join('') + `</div>`;
-  }
-
-  // 분야 필터
-  h += `<div class="chips"><button class="chip-f${brFilter==='all'?' on':''}" onclick="setBrFilter('all')">전체<span class="n">${summed.length}</span></button>` +
-    CAT_ORDER.filter(c=>c!=='other' || counts.other).map(c=>`<button class="chip-f${brFilter===c?' on':''}" onclick="setBrFilter('${c}')">
-      <span class="cat-dot" style="--c:${CATS[c].color}"></span>${CATS[c].name}<span class="n">${counts[c]}</span></button>`).join('') + `</div>`;
-
-  // 분야별 정리
-  const cats = brFilter==='all' ? CAT_ORDER : [brFilter];
-  cats.forEach(c=>{
-    const items = summed.filter(q=>catOf(q)===c).sort((a,b)=>hotScore(b)-hotScore(a) || b.id-a.id);
-    if(!items.length) return;
-    h += `<div class="cat-sec"><span class="cat-dot" style="--c:${CATS[c].color}"></span><b>${CATS[c].name}</b><span class="n">${items.length}</span>
-      <button class="text-btn" onclick="playBriefing('${c}')">${ic('headphones')}요약 듣기</button></div>`;
-    h += items.map(bcardHtml).join('');
-  });
-  // 요약 대기 중인 기사
-  const pend = ready.filter(q=>!q.sum);
-  if(pend.length && brFilter==='all'){
-    h += `<div class="cat-sec"><b>요약 중</b><span class="n">${pend.length}</span></div>` +
-      pend.map(q=>`<div class="card bcard"><div class="bc-top"><span class="q-host">${esc(shortHost(q.url))}</span></div>
-        <div class="bc-title">${esc(q.title)}</div><div class="bc-wait"><span class="spin"></span>핵심 내용을 정리하고 있어요</div></div>`).join('');
-  }
+  h += digestHtml(summed);
+  const pendN = ready.length - summed.length;
+  if(pendN) h += `<div class="bc-wait" style="justify-content:center;margin:6px 0 18px"><span class="spin"></span>${pendN}개 기사를 정리하고 있어요</div>`;
+  h += recHtml(arts);
   body.innerHTML = h;
 }
-// ── 뉴스로 보기: 분야마다 1. 2. 3. 번호를 매긴 요약 지면 ──
-function setBrView(v){ brView = v; try{ localStorage.setItem('arq_brview', v); }catch(_){} haptic(6); renderBrief(); }
 function toggleDg(id){ brOpen.has(id) ? brOpen.delete(id) : brOpen.add(id); haptic(5); renderBrief(); }
 function relTime(t){
   if(!t) return '';
@@ -2480,65 +2504,81 @@ function relTime(t){
   const h = Math.round(m/60); if(h < 24) return `${h}시간 전`;
   return `${Math.round(h/24)}일 전`;
 }
+function isIntl(q){ return q.srcLang==='en' || (q.content ? detectLang(q.content)==='en' : false); }
+function tagsHtml(q){
+  return (hotLabel(q.hot) ? `<span class="hot-tag">${hotLabel(q.hot)}</span>` : '') + (isIntl(q) ? '<span class="intl-tag">해외</span>' : '') + (q.srcKind==='info' ? '<span class="info-tag">정보</span>' : '');
+}
+function byHot(a, b){ return hotScore(b)-hotScore(a) || (b.feedDate||b.addedAt||b.id)-(a.feedDate||a.addedAt||a.id); }
+// ── 분야별 요약 정리: 분야마다 1. 2. 3. 번호를 매긴 요약 지면 (+ 는 그 요약을 재생목록에 담기)
 function digestHtml(summed){
   const d = new Date(), W = ['일','월','화','수','목','금','토'];
-  let h = `<div class="dg-date">${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 ${W[d.getDay()]}요일</div>`;
+  let h = `<div class="dg-date">${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 ${W[d.getDay()]}요일 · 분야별 요약</div>`;
   CAT_ORDER.forEach(c=>{
-    const items = summed.filter(q=>catOf(q)===c).sort((a,b)=>hotScore(b)-hotScore(a) || (b.feedDate||b.addedAt||b.id)-(a.feedDate||a.addedAt||a.id));
+    const items = summed.filter(q=>catOf(q)===c).sort(byHot);
     if(!items.length) return;
+    const catOn = sumInQ(briefSel(c).key);
     h += `<section class="dg-sec" style="--c:${CATS[c].color}">
       <div class="dg-head"><span class="dg-bar"></span><b>${c==='society' ? '뉴스 · 사회·시사' : CATS[c].name}</b><span class="n">${items.length}</span>
-        <button class="text-btn" onclick="playBriefing('${c}')">${ic('headphones')}듣기</button></div>
+        <button class="text-btn${catOn?' in':''}" onclick="addBriefToQ('${c}')">${ic(catOn?'check':'plus')}${catOn ? '담김' : '요약 담기'}</button></div>
       <ol class="dg-list">` + items.map((q, k)=>{
         const s = q.sum, open = brOpen.has(q.id);
         const lines = open ? s.summary : s.summary.slice(0, 2);
-        const intl = q.srcLang==='en' || detectLang(q.content)==='en';
         const srcTxt = q.hot && q.hot.n >= 2 ? `${q.hot.srcs[0]} 외 ${q.hot.n-1}곳` : srcLabel(q);
-        return `<li class="dg-item${q.status==='done'?' heard':''}">
+        const sOn = sumInQ(briefSel([q.id]).key), aOn = inQ(q.url);
+        return `<li class="dg-item">
           <span class="dg-no">${k+1}</span>
           <div class="dg-body" onclick="toggleDg(${q.id})">
             <div class="dg-title">${esc(s.headline || q.title)}</div>
             <ul class="dg-sum">${lines.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
-            <div class="dg-meta">${hotLabel(q.hot) ? `<span class="hot-tag">${hotLabel(q.hot)}</span>` : ''}${intl ? '<span class="intl-tag">해외</span>' : ''}${q.srcKind==='info' ? '<span class="info-tag">정보</span>' : ''}
-              <span>${esc(srcTxt)}</span>${q.feedDate ? `<span>· ${relTime(q.feedDate)}</span>` : ''}${q.status==='done' ? '<span>· 들음</span>' : ''}
-              ${s.summary.length > 2 && !open ? `<span class="dg-more">더보기</span>` : ''}</div>
-            ${open ? `${intl && s.headline && s.headline!==q.title ? `<div class="dg-orig">원문 제목: ${esc(q.title)}</div>` : ''}
+            <div class="dg-meta">${tagsHtml(q)}<span>${esc(srcTxt)}</span>${q.feedDate ? `<span>· ${relTime(q.feedDate)}</span>` : ''}
+              ${!open ? `<span class="dg-more">${s.summary.length > 2 ? '더보기' : '자세히'}</span>` : ''}</div>
+            ${open ? `${s.keywords && s.keywords.length ? `<div class="bc-kw">${s.keywords.map(k=>`<span>#${esc(k)}</span>`).join('')}</div>` : ''}
+              ${isIntl(q) && s.headline && s.headline!==q.title ? `<div class="dg-orig">원문 제목: ${esc(q.title)}</div>` : ''}
               ${q.altContent ? `<div class="dg-orig">${esc(srcLabel(q))}·${esc(q.altFrom2||'')} 기사를 함께 요약했어요</div>` : ''}
               <div class="dg-acts" onclick="event.stopPropagation()">
-                <button class="act" onclick="playBriefing([${q.id}])">${ic('headphones')}<span>요약 듣기</span></button>
-                <button class="act" onclick="playById(${q.id})">${ic('play','fill')}<span>${intl ? '원문 듣기(영어)' : '기사 듣기'}</span></button>
-                <button class="act" onclick="openViewerById(${q.id},'text')">${ic('maximize')}<span>본문</span></button>
+                <button class="act${sOn?' in':''}" onclick="addBriefToQ([${q.id}])">${ic(sOn?'check':'plus')}<span>요약 담기</span></button>
+                <button class="act${aOn?' in':''}" onclick="addArtToQ(${q.id})">${ic(aOn?'check':'plus')}<span>${isIntl(q) ? '원문 담기' : '기사 담기'}</span></button>
+                <button class="act" onclick="openViewerById(${q.id},'text')">${ic('doc')}<span>상세 기사</span></button>
+                <button class="act" onclick="openCatSheet(${q.id})">${ic('list')}<span>분야</span></button>
               </div>` : ''}
           </div>
+          ${addBtnHtml(sOn, `addBriefToQ([${q.id}])`, '요약을 재생목록에 추가')}
         </li>`;
       }).join('') + `</ol></section>`;
   });
   return h;
 }
-function bcardHtml(q){
-  const c = catOf(q), col = CATS[c].color, s = q.sum;
-  return `<div class="card bcard" style="--c:${col}">
-    <div class="bc-top"><button class="cat-tag" style="--c:${col}" onclick="openCatSheet(${q.id})" aria-label="분야 바꾸기">${CATS[c].name}${ic('down')}</button>${hotLabel(q.hot) ? `<span class="hot-tag">${hotLabel(q.hot)}</span>` : ''}
-      <span class="q-host">${esc(srcLabel(q))}</span>${q.partial ? '<span class="heard">요약문만</span>' : ''}${q.status==='done' ? '<span class="heard">들음</span>' : ''}</div>
-    <div class="bc-title" onclick="openViewerById(${q.id},'text')">${esc(q.title)}</div>
-    ${s.headline && s.headline !== q.title ? `<div class="bc-head">${esc(s.headline)}</div>` : ''}
-    <ul class="bc-sum">${s.summary.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
-    ${s.tr ? `<div class="bc-cov">${ic('globe')}해외 글 · 원문 제목: ${esc(q.title)}</div>` : ''}
-    ${q.hot && q.hot.n >= 2 ? `<div class="bc-cov">${ic('list')}${esc(q.hot.srcs.join(' · '))}에서 다룬 소식</div>` : ''}
-    ${s.keywords && s.keywords.length ? `<div class="bc-kw">${s.keywords.map(k=>`<span>#${esc(k)}</span>`).join('')}</div>` : ''}
-    <div class="q-acts">
-      <button class="act" onclick="playById(${q.id})">${ic('play','fill')}<span>기사 듣기</span></button>
-      <button class="act" onclick="playBriefing([${q.id}])">${ic('headphones')}<span>요약만 듣기</span></button>
-      <button class="act" onclick="openViewerById(${q.id},'text')">${ic('maximize')}<span>본문</span></button>
-    </div>
-  </div>`;
+// ── 추천 기사: 궁금한 기사를 눌러 상세 기사를 보고, + 로 기사 전체를 재생목록에 담는다
+function recHtml(arts){
+  const list = arts.slice().sort(byHot);
+  const counts = {}; CAT_ORDER.forEach(c=>counts[c] = list.filter(q=>catOf(q)===c).length);
+  if(brFilter!=='all' && !counts[brFilter]) brFilter = 'all';
+  const shown = brFilter==='all' ? list : list.filter(q=>catOf(q)===brFilter);
+  let h = `<div class="rc-h"><b>${ic('spark')}추천 기사</b><span>궁금한 기사를 누르면 상세 기사를 볼 수 있어요</span></div>`;
+  h += `<div class="chips"><button class="chip-f${brFilter==='all'?' on':''}" onclick="setBrFilter('all')">전체<span class="n">${list.length}</span></button>` +
+    CAT_ORDER.filter(c=>counts[c]).map(c=>`<button class="chip-f${brFilter===c?' on':''}" onclick="setBrFilter('${c}')">
+      <span class="cat-dot" style="--c:${CATS[c].color}"></span>${CATS[c].name}<span class="n">${counts[c]}</span></button>`).join('') + `</div>`;
+  h += `<div class="card rc-list">` + shown.map(q=>{
+    const on = inQ(q.url);
+    const t = (q.sum && q.sum.tr && q.sum.headline) || q.title;
+    const st = q.status==='loading' || q.status==='pending' ? '불러오는 중' : q.status==='error' ? '본문 못 받음' : q.partial ? '요약문만' : '';
+    return `<div class="rc-item">
+      <button class="rc-main" onclick="openViewerById(${q.id},'text')">
+        <span class="rec-tags">${catTagHtml(q,'xs')}${tagsHtml(q)}${on ? '<span class="in-tag">재생목록에 있음</span>' : ''}</span>
+        <span class="rec-t">${esc(t)}</span>
+        <span class="rec-src">${esc(srcLabel(q))}${q.feedDate ? ' · ' + relTime(q.feedDate) : ''}${st ? ' · ' + st : ''}</span>
+      </button>
+      ${addBtnHtml(on, `addArtToQ(${q.id})`, '기사를 재생목록에 추가')}
+    </div>`;
+  }).join('') + `</div>`;
+  return h;
 }
 function setBrFilter(c){ brFilter = c; haptic(6); renderBrief(); }
 function playById(id){ const i = Q.findIndex(q=>q.id===id); if(i>=0) playOrLoadItem(i); }
 
 // 분야 바꾸기 (자동 분류가 틀렸을 때)
 function openCatSheet(id){
-  const q = Q.find(x=>x.id===id); if(!q) return;
+  const q = artById(id); if(!q) return;
   catTarget = id;
   const cur = catOf(q), auto = q.sum && q.sum.cat;
   $('catSheetTitle').textContent = q.title;
@@ -2547,17 +2587,58 @@ function openCatSheet(id){
   openSheet('catSheet');
 }
 function setCat(c){
-  const q = Q.find(x=>x.id===catTarget); if(!q) return;
+  const q = artById(catTarget); if(!q) return;
   q.catManual = (q.sum && q.sum.cat===c) ? null : c;
-  saveQ(); renderQ(); renderBrief();
+  saveArt(q); renderQ(); renderBrief();
   closeOv('catSheet');
   showToast(`${CATS[c].name}(으)로 옮겼어요`);
+}
+
+// ── 재생목록에 담기 (브리핑은 자동으로 재생목록에 들어가지 않는다)
+function addArtToQ(id){
+  const a = artById(id); if(!a) return;
+  const ex = Q.find(x=>x.kind!=='brief' && x.url===a.url);
+  if(ex){ showToast('이미 재생목록에 있어요', { action:'지금 듣기', ms:4000, onAction:()=>playById(ex.id) }); return; }
+  const q = JSON.parse(JSON.stringify(a));
+  q.id = ++uid; q.pos = 0; q.pre = null; q.addedAt = Date.now();
+  if(q.status==='done') q.status = q.content ? 'ready' : 'pending';
+  if(q.status==='loading' || q.status==='error'){ q.status = q.content ? 'ready' : 'pending'; q.err = ''; }
+  Q.push(q);
+  saveQ(); renderQ(); briefDirty(); haptic(10);
+  showToast('재생목록에 추가했어요', { action:'지금 듣기', ms:4500, onAction:()=>playById(q.id) });
+  bgLoad();
+}
+// 요약 묶음 고르기: 기사 id 배열 · 'all' · 'hot'(많이 다룬 순) · 분야
+function briefSel(sel){
+  const arts = briefArts().filter(q=>q.sum);
+  let items, label;
+  if(Array.isArray(sel)){ items = arts.filter(q=>sel.includes(q.id)); label = '선택한 기사'; }
+  else if(sel==='all'){ items = CAT_ORDER.flatMap(c=>arts.filter(q=>catOf(q)===c)); label = '전체 분야'; }
+  else if(sel==='hot'){
+    items = arts.slice().sort((a,b)=>hotScore(b)-hotScore(a) || CAT_ORDER.indexOf(catOf(a))-CAT_ORDER.indexOf(catOf(b)) || b.id-a.id);
+    label = '오늘';
+  }
+  else { items = arts.filter(q=>catOf(q)===sel).sort(byHot); label = (CATS[sel] ? CATS[sel].name : '') + ' 분야'; }
+  const key = (Array.isArray(sel) ? 'ids' : sel) + ':' + items.map(q=>q.url).sort().join('|');
+  return { items, label, key };
+}
+function addBriefToQ(sel){
+  const { items, label, key } = briefSel(sel);
+  if(!items.length){ showToast('요약된 기사가 아직 없어요'); return; }
+  const ex = Q.find(q=>q.kind==='brief' && q.briefKey===key && q.status!=='done');
+  if(ex){ showToast('이미 재생목록에 있어요', { action:'지금 듣기', ms:4000, onAction:()=>playById(ex.id) }); return; }
+  const text = buildBriefText(items, label, sel==='all', sel==='hot');
+  const title = items.length===1 ? `[요약] ${items[0].sum.headline || items[0].title}` : `[요약 브리핑] ${label} · 기사 ${items.length}개`;
+  const b = { id:++uid, kind:'brief', briefKey:key, url:'https://brief.local/'+Date.now()+'-'+uid, title, content:text, status:'ready', err:'', pos:0, addedAt:Date.now() };
+  Q.push(b);
+  saveQ(); renderQ(); briefDirty(); haptic(10);
+  showToast('요약을 재생목록에 추가했어요', { action:'지금 듣기', ms:4500, onAction:()=>playById(b.id) });
 }
 
 // 요약 브리핑: 고른 기사들의 핵심만 이어서 읽어준다
 function buildBriefText(items, label, groupByCat, hotMode){
   const ORD = ['첫 번째','두 번째','세 번째','네 번째','다섯 번째','여섯 번째','일곱 번째','여덟 번째','아홉 번째','열 번째'];
-  let t = items.length===1 ? `${items[0].title}. 요약입니다.\n`
+  let t = items.length===1 ? `${items[0].sum.headline || items[0].title}. 요약입니다.\n`
         : hotMode ? `오늘의 브리핑입니다. 여러 곳에서 많이 다룬 소식부터 전해드립니다. 모두 ${items.length}개입니다.\n`
         : `${label} 요약 브리핑입니다. 기사 ${items.length}개를 정리했습니다.\n`;
   let last = null;
@@ -2571,31 +2652,9 @@ function buildBriefText(items, label, groupByCat, hotMode){
   if(items.length > 1) t += '\n이상으로 브리핑을 마칩니다.';
   return t;
 }
-function playBriefing(sel){
-  const arts = Q.filter(q=>q.kind!=='brief' && q.sum);
-  let items, label;
-  if(Array.isArray(sel)){ items = arts.filter(q=>sel.includes(q.id)); label = '선택한 기사'; }
-  else if(sel==='all'){ items = CAT_ORDER.flatMap(c=>arts.filter(q=>catOf(q)===c)); label = '전체 분야'; }
-  else if(sel==='hot'){
-    // 많이 다룬 소식 먼저, 같은 무게면 분야 순서·최신 순
-    items = arts.slice().sort((a,b)=>hotScore(b)-hotScore(a) || CAT_ORDER.indexOf(catOf(a))-CAT_ORDER.indexOf(catOf(b)) || b.id-a.id);
-    label = '오늘';
-  }
-  else { items = arts.filter(q=>catOf(q)===sel).sort((a,b)=>hotScore(b)-hotScore(a) || b.id-a.id); label = (CATS[sel] ? CATS[sel].name : '') + ' 분야'; }
-  if(!items.length){ showToast('요약된 기사가 아직 없어요'); return; }
-  const text = buildBriefText(items, label, sel==='all', sel==='hot');
-  const title = items.length===1 ? `[요약] ${items[0].title}` : `[브리핑] ${label} · 기사 ${items.length}개`;
-  stopAll(true);
-  Q = Q.filter(q=>q.kind!=='brief');   // 이전 브리핑은 하나만 남긴다
-  const b = { id:++uid, kind:'brief', url:'https://brief.local/'+Date.now(), title, content:text, status:'ready', err:'', pos:0 };
-  Q.unshift(b); curIdx = -1;
-  renderQ(); saveQ();
-  playAt(0, false);   // 브리핑만 듣고 멈춤 (이어서 기사로 넘어가지 않음)
-  haptic(10);
-}
 
 /* ══════════════════════
-   매일 새 기사: 출처 RSS 에서 분야별로 새 글을 골라 재생목록에 담는다
+   매일 새 기사: 출처 RSS 에서 분야별로 새 글을 골라 브리핑에 모은다 (재생목록에는 사용자가 직접 담는다)
    - 앱을 열거나 다시 볼 때, 마지막 확인 후 3시간이 지났으면 확인 (백그라운드 예약 실행은 아님)
    - 하루 분야별 N개까지만 담고, 한 번 담았던 글은 다시 담지 않는다
    - 이틀 지난 자동 기사는 정리 (저장했거나 듣는 중인 기사는 남김)
@@ -2670,10 +2729,22 @@ function clusterStories(items){
   }).sort((a,b)=>b.score-a.score || b.newest-a.newest);
 }
 // 재생목록 기사마다 '몇 곳이 다룬 소식인지' 붙인다 (직접 넣은 기사도 제목으로 찾아봄)
+// 묶음 계산은 기사 수백 개를 서로 비교해 무겁다 → 기록이 바뀔 때만 다시 계산 (재생 중 버벅임 방지)
+// 기록(LS_HIST)은 refreshFeeds 만 바꾼다 → 그때 계산한 결과를 메모리에 두고 계속 쓴다
+let _clCache = null, _clLoaded = false;
+function getClusters(){
+  if(!_clLoaded){
+    _clLoaded = true;
+    const h = lsGet(LS_HIST, []);
+    _clCache = h.length ? clusterStories(h) : null;
+  }
+  return _clCache;
+}
 function updateHot(clusters){
-  if(!clusters){ const h = lsGet(LS_HIST, []); if(!h.length) return; clusters = clusterStories(h); }
+  if(!clusters) clusters = getClusters();
+  if(!clusters) return;
   const byLink = new Map(); clusters.forEach(k=>k.members.forEach(m=>byLink.set(m.link, k)));
-  Q.forEach(q=>{
+  Q.concat(POOL).forEach(q=>{
     if(q.kind==='brief' || !q.title) return;
     let k = byLink.get(q.url);
     if(!k){
@@ -2723,6 +2794,7 @@ function fmtWhen(t){
 async function refreshFeeds(force){
   const daily = getDaily();
   if(feedBusy || (!force && !daily.on)) return;
+  if(!force && isOn && !isPaused) return;   // 듣는 중에는 미루기 (다음에 앱을 열 때 가져온다)
   let st = getFeedState();
   if(!force && Date.now() - st.at < 3*3600e3) return;
   const srcs = getSources().filter(x=>x.on);
@@ -2743,7 +2815,7 @@ async function refreshFeeds(force){
     });
 
     const seen = new Set(lsGet(LS_SEEN, []));
-    Q.forEach(q=>seen.add(q.url));
+    Q.forEach(q=>seen.add(q.url)); POOL.forEach(q=>seen.add(q.url));
     const cutoff = Date.now() - 3*864e5;
     // 최근 4일 동안 본 모든 글을 기록해 두고(여러 날 반복되는 소식을 알아보려고), 같은 소식끼리 묶는다
     const srcByUrl = new Map(srcs.map(x=>[x.url, x]));
@@ -2761,6 +2833,7 @@ async function refreshFeeds(force){
       .sort((a,b)=>(b.date||b.seenAt)-(a.date||a.seenAt)).slice(0, 600);
     lsSet(LS_HIST, histArr.map(({desc, ...h})=>h));   // 요약문은 저장하지 않아 용량 절약
     const clusters = clusterStories(histArr);
+    _clCache = clusters; _clLoaded = true;
     const enabled = new Set(srcs.map(x=>x.name));
     const picks = [];
     for(const c of ['society','ai','beauty']){
@@ -2791,7 +2864,7 @@ async function refreshFeeds(force){
       });
     }
     picks.forEach(it=>{
-      Q.push({ id:++uid, url:it.link, title:it.title, content:'', status:'pending', err:'', pos:0,
+      POOL.push({ id:++uid, url:it.link, title:it.title, content:'', status:'pending', err:'', pos:0,
                src:'feed', srcName:it.src.name, srcLang:it.src.lang||'ko', srcKind:it.src.kind||'news', feedCat:it.cat, feedDesc:it.desc||'', feedDate:it.date||0, addedAt:Date.now(),
                alts: it.alts, hot: it.hot });
       seen.add(it.link);
@@ -2802,10 +2875,10 @@ async function refreshFeeds(force){
     lsSet(LS_SEEN, [...seen].slice(-800));
     st.at = Date.now();
     lsSet(LS_FEED, st);
-    cleanupFeedItems();
-    saveQ(); renderQ(); bgLoad();
+    cleanupPool();
+    savePool(); saveQ(); renderQ(); briefDirty(); poolLoad();
     const bad = srcs.filter(x=>st.status[x.url] && !st.status[x.url].ok).length;
-    if(added) showToast(`오늘의 새 기사 ${added}개를 담았어요`, { action:'브리핑', ms:5000, onAction:()=>switchTab('brief') });
+    if(added) showToast(`새 기사 ${added}개를 브리핑에 모았어요`, { action:'브리핑 보기', ms:5000, onAction:()=>switchTab('brief') });
     else if(force) showToast(bad===srcs.length ? '출처에 연결하지 못했어요. 설정에서 출처 상태를 확인해 주세요' : '새로 올라온 기사가 없어요');
   }catch(_){
     if(force) showToast('새 기사를 가져오지 못했어요. 잠시 후 다시 시도해 주세요');
@@ -2813,14 +2886,10 @@ async function refreshFeeds(force){
     feedBusy = false; renderFeedBar(); renderFeedSettings();
   }
 }
-// 이틀 지난 자동 기사 정리 — 직접 넣은 기사, 저장한 기사, 지금 듣는 기사는 남긴다
-function cleanupFeedItems(){
+// 이틀 지난 브리핑 기사 정리 — 재생목록에 담은 기사는 재생목록에 그대로 남는다
+function cleanupPool(){
   const old = Date.now() - 2*864e5;
-  const cur = Q[curIdx];
-  const keep = q => !(q.src==='feed' && (q.addedAt||0) < old && q!==cur && !SAVED.some(x=>x.url===q.url) && q.status!=='loading');
-  if(Q.every(keep)) return;
-  Q = Q.filter(keep);
-  curIdx = cur ? Q.indexOf(cur) : -1;
+  POOL = POOL.filter(q=>(q.addedAt||0) >= old || q.status==='loading' || (viewer.open && viewer.id===q.id));
 }
 function renderFeedBar(){
   const el = $('feedBar'); if(!el) return;
@@ -3264,10 +3333,10 @@ function openSettings(toVoice){
 /* ══════════════════════
    VIEWER (크게 보기: 본문 / 원문 사이트)
 ══════════════════════ */
-function openViewerById(id, mode){ const i=Q.findIndex(q=>q.id===id); if(i>=0) openViewer(i, mode); }
+function openViewerById(id, mode){ const q = artById(id); if(q) openViewerArt(q, mode); }
 function openViewerCurrent(){ if(curIdx>=0 && Q[curIdx]) openViewer(curIdx, 'text'); }
-function openViewer(i, mode){
-  const q = Q[i]; if(!q) return;
+function openViewer(i, mode){ if(Q[i]) openViewerArt(Q[i], mode); }
+function openViewerArt(q, mode){
   viewer.id = q.id;
   viewer.mode = mode || (q.status==='error' ? 'site' : 'text');
   $('vwTitle').textContent = q.title;
@@ -3282,7 +3351,7 @@ function openViewer(i, mode){
   }
   vwActive = -1; vwUserScrollAt = 0;
   renderViewer();
-  if(q.status==='pending') loadItem(i);
+  if(q.status==='pending') loadArt(q);
 }
 function closeViewerUI(){
   viewer.open = false;
@@ -3297,7 +3366,7 @@ function readerFont(d){
   saveUi();
 }
 function renderViewer(){
-  const q = Q.find(x=>x.id===viewer.id); if(!q) return;
+  const q = artById(viewer.id); if(!q) return;
   if(q.kind==='brief' && viewer.mode==='site') viewer.mode = 'text';
   const i = Q.indexOf(q);
   $('vwSeg').dataset.i = viewer.mode==='site' ? 1 : 0;
@@ -3312,7 +3381,7 @@ function renderViewer(){
     body.innerHTML = `<div class="empty">${
       q.status==='loading' || q.status==='pending' ? `<span class="spin lg"></span><h3>본문을 불러오는 중이에요</h3>` :
       `<div class="empty-ic" style="background:var(--danger-soft);color:var(--danger)">${ic('alert')}</div><h3>본문을 불러오지 못했어요</h3><p>${esc(q.err||'')}</p>
-       <div class="btn-row" style="width:100%;max-width:340px;margin-top:20px"><button class="btn btn-sec" onclick="viewerMode('site')">원문 사이트</button><button class="btn btn-pri" onclick="openDInput(${i})">직접 입력</button></div>`
+       <div class="btn-row" style="width:100%;max-width:340px;margin-top:20px"><button class="btn btn-sec" onclick="viewerMode('site')">원문 사이트</button><button class="btn btn-pri" onclick="openDInputId(${q.id})">직접 입력</button></div>`
     }</div>`;
     return;
   }
@@ -3325,7 +3394,12 @@ function renderViewer(){
   }
   h += '</div>';
   if(live) h += `<div class="vw-hint">문단을 누르면 그 부분부터 읽어요</div>`;
-  else h += `<button class="vw-fab" onclick="playFromViewer()">${ic('play','fill')}이 기사 듣기</button>`;
+  else if(i>=0) h += `<button class="vw-fab" onclick="playFromViewer()">${ic('play','fill')}이 기사 듣기</button>`;
+  else {
+    // 브리핑 기사: 바로 재생하지 않고 재생목록에 담는다
+    const on = inQ(q.url);
+    h += `<button class="vw-fab" onclick="addArtToQ(${q.id});renderViewer()">${ic(on?'check':'plus')}${on ? '재생목록에 있어요' : '재생목록에 추가'}</button>`;
+  }
   body.innerHTML = h;
   if(live){ vwActive = -1; updateViewerHighlight(0,0,true); }
   else body.scrollTop = 0;
@@ -3357,20 +3431,21 @@ function updateViewerHighlight(pos, wlen, force){
 /* ══════════════════════
    직접 텍스트 입력 (접속 불가 사이트 대비)
 ══════════════════════ */
-function openDInput(idx){
-  _dInputIdx = idx; $('directInputArea').value = '';
+function openDInputId(id){ openDInput(-1, id); }
+function openDInput(idx, id){
+  _dInputIdx = idx; _dInputId = id != null ? id : (Q[idx] ? Q[idx].id : null); $('directInputArea').value = '';
   openSheet('inputSheet');
   setTimeout(()=>$('directInputArea').focus(), 350);
 }
 function confirmDInput(){
   const text = $('directInputArea').value.trim();
-  const q = Q[_dInputIdx];
+  const q = artById(_dInputId);
   if(!text || !q) return;
   q.content = text.slice(0,10000);
   const firstLine = text.split('\n')[0].trim();
   if(q.title===shortHost(q.url) || q.title==='(제목 없음)') q.title = firstLine.slice(0,60) || q.title;
   q.status='ready'; q.err=''; q.pos=0;
-  closeOv('inputSheet'); renderQ(); saveQ();
+  closeOv('inputSheet'); saveArt(q); renderQ(); briefDirty();
   if(viewer.open && viewer.id===q.id){ viewerMode('text'); }
   showToast('본문을 입력했어요. 이제 들을 수 있어요');
   summarizeAll();
